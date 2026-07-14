@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>체중 예측 시뮬레이터</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+<script src="https://unpkg.com/recharts@2.8.0/umd/Recharts.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: #07090c;
+    color: #f1f5f9;
+    font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    word-break: keep-all;
+  }
+  input, select, textarea, button { font-family: inherit; }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button { opacity: 0.3; }
+  ::-webkit-scrollbar { width: 3px; height: 3px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #1e2c3d; border-radius: 2px; }
+  ::placeholder { color: #3d5068; }
+  #root { height: 100%; }
+
+  /* 버튼·행 인터랙션 */
+  .tap { transition: opacity 0.12s, transform 0.1s; cursor: pointer; }
+  .tap:hover { opacity: 0.82; }
+  .tap:active { transform: scale(0.97); opacity: 0.7; }
+  .food-row:hover { background: rgba(255,255,255,0.04); }
+  .date-btn:hover { opacity: 0.75; }
+
+  /* 탭바 활성 지시선 */
+  .tab-indicator {
+    position: absolute;
+    top: 0; left: 50%; transform: translateX(-50%);
+    width: 20px; height: 2px;
+    background: #c8ff3c;
+    border-radius: 0 0 2px 2px;
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- ── Logic (no JSX) ──────────────────────────────────── -->
+<script>
+const KCAL_PER_KG = 7700;
+const ACTIVITY_OPTIONS = [
+  { key:'sedentary', label:'활동량 적음', value:1.2 },
+  { key:'light',     label:'가벼운 활동', value:1.375 },
+  { key:'moderate',  label:'보통 활동',   value:1.55 },
+  { key:'active',    label:'활동적',      value:1.725 },
+  { key:'veryActive',label:'매우 활동적', value:1.9 },
+];
+const EXERCISE_LIST = [
+  {key:'천천히 걷기',met:2.8},{key:'빠르게 걷기',met:4.3},
+  {key:'조깅',met:7},{key:'러닝',met:9.8},{key:'자전거',met:6.8},
+  {key:'수영',met:7},{key:'웨이트',met:5},{key:'요가/필라테스',met:3},
+  {key:'등산',met:6.5},{key:'축구/농구',met:8},
+];
+const MEAL_TYPES = [
+  {key:'breakfast',label:'아침'},{key:'lunch',label:'점심'},
+  {key:'dinner',label:'저녁'},{key:'snack',label:'간식'},{key:'lateNight',label:'야식'},
+];
+const RAW_FOODS = [
+  ['마라탕',800,'d',1,1,0],['마라샹궈',950,'d',1,1,0],
+  ['양념치킨',2100,'d',0,1,0],['후라이드 치킨',1900,'d',0,1,0],
+  ['간장치킨',1950,'d',1,1,0],['피자',2200,'d',1,1,1],
+  ['페퍼로니 피자',2400,'d',1,1,1],['떡볶이',500,'d',1,0,1],
+  ['로제 떡볶이',1100,'d',1,1,1],['순대',350,'d',0,0,1],
+  ['모듬튀김',650,'d',0,1,1],['짜장면',700,'d',1,0,1],
+  ['짬뽕',650,'d',1,0,1],['탕수육',900,'d',0,1,0],
+  ['초밥세트',720,'d',0,0,1],['회덮밥',680,'d',0,0,1],
+  ['제육덮밥',850,'d',0,1,1],['불닭덮밥',820,'d',1,1,1],
+  ['카레라이스',720,'d',0,0,1],['햄버거 세트',1050,'d',1,1,1],
+  ['부대찌개',750,'d',1,1,1],['족발',1600,'d',1,1,0],
+  ['보쌈',1400,'d',0,1,0],['닭강정',900,'d',0,1,0],
+  ['쌀국수',650,'d',1,0,1],['감자탕',850,'d',1,1,0],
+  ['밥 한공기',300,'h',0,0,1],['현미밥',280,'h',0,0,1],
+  ['오트밀',220,'h',0,0,1],['계란후라이',90,'h',0,0,0],
+  ['스크램블에그',180,'h',0,0,0],['삶은계란 2개',160,'h',0,0,0],
+  ['김치볶음밥',650,'h',1,0,1],['참치볶음밥',700,'h',0,0,1],
+  ['김치찌개',450,'h',1,0,0],['된장찌개',350,'h',1,0,0],
+  ['순두부찌개',420,'h',1,0,0],['미역국',150,'h',1,0,0],
+  ['라면',500,'h',1,0,1],['비빔라면',550,'h',1,0,1],
+  ['김밥',450,'h',0,0,1],['참치김밥',500,'h',0,0,1],
+  ['두부샐러드',250,'h',0,0,0],['삼겹살구이',700,'h',0,1,0],
+  ['닭가슴살구이',220,'h',0,0,0],['제육볶음',600,'h',1,1,1],
+  ['그릭요거트',150,'h',0,0,0],['바나나',90,'h',0,0,1],
+  ['고구마',130,'h',0,0,1],['토스트',320,'h',0,0,1],
+  ['비빔밥',600,'o',0,0,1],['돌솥비빔밥',750,'o',0,1,1],
+  ['냉면',550,'o',1,0,1],['비빔냉면',700,'o',1,0,1],
+  ['설렁탕',500,'o',1,0,0],['순대국',600,'o',1,1,0],
+  ['돼지국밥',700,'o',1,1,0],['콩나물국밥',450,'o',1,0,0],
+  ['제육정식',850,'o',0,1,1],['불고기정식',750,'o',0,1,1],
+  ['삼겹살',700,'o',0,1,0],['곱창구이',900,'o',0,1,0],
+  ['돈까스',850,'o',0,1,1],['크림파스타',900,'o',0,1,1],
+  ['토마토파스타',780,'o',0,0,1],['스테이크',900,'o',0,1,0],
+  ['라멘',900,'o',1,1,1],['마라탕(외식)',850,'o',1,1,0],
+  ['우동',500,'o',1,0,1],['소바',450,'o',0,0,1],['닭갈비',700,'o',1,1,1],
+];
+const CAT_LABEL = {d:'배달',h:'집밥',o:'외식'};
+
+function normStr(s){return (s||'').toLowerCase().replace(/\s/g,'');}
+function searchFoods(q,limit=8){if(!q||!q.trim())return[];const n=normStr(q);return RAW_FOODS.filter(([name])=>normStr(name).includes(n)).slice(0,limit);}
+function findFood(name){const n=normStr(name);return RAW_FOODS.find(([fn])=>normStr(fn)===n)||RAW_FOODS.find(([fn])=>normStr(fn).includes(n))||null;}
+function estimateCal(name,qty=1){const f=findFood(name);return Math.round((f?f[1]:350)*qty);}
+function buildMealEntry({date,name,quantity=1,mealType='dinner',time='',calories}){
+  const f=findFood(name);const cal=calories!=null?Number(calories):estimateCal(name,quantity);
+  return {id:`${Date.now()}-${Math.random().toString(36).slice(2)}`,date,name,quantity,mealType,time,calories:Math.round(cal),category:f?f[2]:'h',sodiumHigh:f?!!f[3]:false,
+    reactionTags:[...(f&&f[3]?['sodium']:[]),...(f&&f[4]?['heavy']:[]),...(f&&f[5]?['carb']:[]),...(mealType==='lateNight'?['lateNight']:[])]};
+}
+function formatDate(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+function todayStr(){return formatDate(new Date());}
+function parseLocalDate(s){const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d);}
+function shiftDate(s,days){const d=parseLocalDate(s);d.setDate(d.getDate()+days);return formatDate(d);}
+function getRecentDates(n=7){const t=todayStr();return Array.from({length:n},(_,i)=>shiftDate(t,-(n-1-i)));}
+function dayLabel(s){return['일','월','화','수','목','금','토'][parseLocalDate(s).getDay()];}
+function calcBMR({weight,height,age,gender,bodyFat}){
+  if(!weight||!age)return 0;
+  if(bodyFat>0)return Math.round(370+21.6*weight*(1-bodyFat/100));
+  if(!height)return 0;
+  const base=10*weight+6.25*height-5*age;
+  return Math.round(gender==='female'?base-161:base+5);
+}
+function getActMult(key){return ACTIVITY_OPTIONS.find(o=>o.key===key)?.value||1.2;}
+function exerciseBurn(exKey,minutes,weight,intensity='medium'){
+  if(!exKey||!minutes||!weight)return 0;
+  const met=EXERCISE_LIST.find(e=>e.key===exKey)?.met||4.5;
+  const f=intensity==='light'?0.85:intensity==='high'?1.15:1;
+  return Math.round(met*weight*(minutes/60)*f);
+}
+function calcTDEE(bmr,actKey,exercises=[],weight=70){
+  if(!bmr)return 0;
+  let tdee=bmr*getActMult(actKey);
+  (exercises||[]).forEach(ex=>{tdee+=exerciseBurn(ex.key,ex.duration,weight)*((ex.frequency||0)/7);});
+  return Math.round(tdee);
+}
+function projectWeight(cur,dailyBal,days){return cur+(dailyBal*days)/KCAL_PER_KG;}
+function generateProjection(cur,tdee,avg,days){
+  const bal=avg-tdee;
+  return Array.from({length:days+1},(_,day)=>({day,weight:parseFloat(projectWeight(cur,bal,day).toFixed(2))}));
+}
+function computePersonalization({weightLog,avgIntake,tdee}){
+  if(weightLog.length<2||!tdee)return null;
+  const sorted=[...weightLog].sort((a,b)=>a.date.localeCompare(b.date));
+  const first=sorted[0],last=sorted[sorted.length-1];
+  const days=Math.max(1,Math.round((parseLocalDate(last.date)-parseLocalDate(first.date))/86400000));
+  const expChange=((avgIntake-tdee)*days)/KCAL_PER_KG;
+  const actChange=last.weight-first.weight;
+  const adjKcal=Math.min(350,Math.max(-350,Math.round(((actChange-expChange)*KCAL_PER_KG)/days)));
+  const vols=sorted.slice(1).map((w,i)=>Math.abs(w.weight-sorted[i].weight));
+  const avgVol=vols.length?vols.reduce((s,v)=>s+v,0)/vols.length:0;
+  return {adjKcal,metabolismTag:adjKcal>120?'high':adjKcal<-120?'low':'normal',recoverySpeed:avgVol<0.35?'fast':avgVol<0.6?'normal':'slow'};
+}
+function simulateCheat(cur,tdee,items,normalIntake,p){
+  const totalCal=items.reduce((s,i)=>s+i.calories,0);
+  const surplus=Math.max(0,totalCal-tdee);
+  const fatGain=surplus/KCAL_PER_KG;
+  let water=0.1;
+  items.forEach(i=>{
+    if(i.sodiumHigh)water+=0.2;
+    if(i.reactionTags?.includes('carb'))water+=0.1;
+    if(i.reactionTags?.includes('heavy'))water+=0.08;
+    if(i.reactionTags?.includes('lateNight'))water+=0.1;
+  });
+  water=Math.min(2.5,parseFloat(water.toFixed(2)));
+  const speed=p?.recoverySpeed;
+  const curve=speed==='fast'?[0,0.55,0.80,0.93,1]:speed==='slow'?[0,0.28,0.52,0.74,1]:[0,0.43,0.70,0.88,1];
+  const trend=(normalIntake-tdee)/KCAL_PER_KG;
+  const w=(d,c)=>parseFloat((cur+fatGain+water*(1-c)+trend*d).toFixed(2));
+  return {totalCal,surplus,fatGain:parseFloat(fatGain.toFixed(3)),waterWeight:water,
+    data:[{label:'현재',w:parseFloat(cur.toFixed(2)),day:0},{label:'직후',w:parseFloat((cur+water+fatGain).toFixed(2)),day:0.5},
+      {label:'1일후',w:w(1,curve[1]),day:1},{label:'2일후',w:w(2,curve[2]),day:2},
+      {label:'3일후',w:w(3,curve[3]),day:3},{label:'7일후',w:w(7,curve[4]),day:7}]};
+}
+
+function useLS(key,init){
+  const[state,setState]=React.useState(()=>{try{const v=localStorage.getItem(key);return v?JSON.parse(v):init;}catch{return init;}});
+  const set=(v)=>setState(prev=>{const next=typeof v==='function'?v(prev):v;try{localStorage.setItem(key,JSON.stringify(next));}catch{}return next;});
+  return[state,set];
+}
+</script>
+
+<!-- ── App (JSX via Babel) ─────────────────────────────── -->
+<script type="text/babel">
+const { useState, useEffect, useMemo } = React;
+const { AreaChart, Area, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, ResponsiveContainer } = Recharts;
+
+// ── Design tokens ─────────────────────────────────────────
+const C = {
+  bg:'#07090c',
+  surface:'#0d1117',
+  surface2:'#121920',
+  border:'#192030',
+  border2:'#1e2c3d',
+  text:'#f1f5f9',
+  text2:'#94a3b8',
+  text3:'#566880',
+  lime:'#c8ff3c',
+  limeDim:'rgba(200,255,60,0.1)',
+  blue:'#4dc4ff',
+  blueDim:'rgba(77,196,255,0.1)',
+  amber:'#ffbb4d',
+  amberDim:'rgba(255,187,77,0.1)',
+  red:'#ff6b5e',
+  redDim:'rgba(255,107,94,0.1)',
+};
+
+const TOOLTIP_STYLE = {
+  contentStyle:{background:'#111820',border:`1px solid ${C.border2}`,borderRadius:10,fontSize:12,color:C.text},
+  cursor:{stroke:C.border2,strokeWidth:1},
+};
+
+// ── 공통 UI 컴포넌트 ──────────────────────────────────────
+
+// 섹션 레이블 — 11px 대문자
+function SLabel({children,color,mb=6}){
+  return <div style={{fontSize:11,fontWeight:700,letterSpacing:'0.09em',textTransform:'uppercase',color:color||C.text3,marginBottom:mb}}>{children}</div>;
+}
+
+// 카드 — 기본
+function SCard({children,style,accentColor,noPad}){
+  return <div style={{
+    background:C.surface, borderRadius:18,
+    border:`1px solid ${C.border}`,
+    padding:noPad?0:20, marginBottom:12,
+    ...(accentColor?{borderTopColor:accentColor,borderTopWidth:2}:{}),
+    ...style,
+  }}>{children}</div>;
+}
+
+// 히어로 카드 — 1차 정보 강조
+function HeroCard({children,isOver}){
+  return <div style={{
+    background:isOver
+      ?`linear-gradient(160deg, rgba(255,107,94,0.16) 0%, ${C.surface} 55%)`
+      :`linear-gradient(160deg, rgba(200,255,60,0.1) 0%, ${C.surface} 55%)`,
+    border:`1px solid ${isOver?'rgba(255,107,94,0.35)':'rgba(200,255,60,0.3)'}`,
+    borderRadius:22, padding:'24px 20px 20px', marginBottom:12,
+  }}>{children}</div>;
+}
+
+// 입력 필드
+function SInput({value,onChange,placeholder,type='text',style}){
+  return <input type={type} value={value} onChange={onChange} placeholder={placeholder}
+    style={{width:'100%',background:C.surface2,border:`1px solid ${C.border2}`,
+      borderRadius:12,padding:'12px 14px',color:C.text,fontSize:15,
+      outline:'none',boxSizing:'border-box',fontFamily:'inherit',...style}}/>;
+}
+
+// 셀렉트
+function SSelect({value,onChange,children,style}){
+  return <select value={value} onChange={onChange}
+    style={{width:'100%',background:C.surface2,border:`1px solid ${C.border2}`,
+      borderRadius:12,padding:'12px 14px',color:C.text,fontSize:15,
+      outline:'none',boxSizing:'border-box',fontFamily:'inherit',appearance:'none',...style}}>
+    {children}
+  </select>;
+}
+
+// 버튼
+function SBtn({children,onClick,color,textColor,ghost,small,style}){
+  return <button onClick={onClick} className="tap" style={{
+    background:ghost?'transparent':(color||C.lime),
+    color:ghost?C.text2:(textColor||C.bg),
+    border:ghost?`1px solid ${C.border2}`:'none',
+    borderRadius:12,
+    padding:small?'9px 16px':'14px 20px',
+    fontSize:small?13:15,
+    fontWeight:700,
+    letterSpacing:'-0.01em',
+    fontFamily:'inherit',
+    whiteSpace:'nowrap',
+    ...style,
+  }}>{children}</button>;
+}
+
+function Divider(){
+  return <div style={{height:1,background:C.border,margin:'2px 0'}}/>;
+}
+
+// 통계 행 — TDEE를 더 크게
+function StatRow({bmr,tdee,exerciseBonus}){
+  return (
+    <div style={{display:'flex',gap:8,marginBottom:12}}>
+      <div style={{flex:1,background:C.surface2,borderRadius:14,padding:'16px 14px'}}>
+        <SLabel mb={5}>기초대사</SLabel>
+        <div style={{fontSize:20,fontWeight:700,color:C.text,fontVariantNumeric:'tabular-nums'}}>{bmr?bmr.toLocaleString():'--'}</div>
+        <div style={{fontSize:11,color:C.text3,marginTop:3}}>kcal/일</div>
+      </div>
+      <div style={{flex:'0 0 auto',width:2,background:C.border,borderRadius:1,margin:'8px 0'}}/>
+      <div style={{flex:1.4,background:C.surface2,borderRadius:14,padding:'16px 14px',border:`1px solid rgba(200,255,60,0.15)`}}>
+        <SLabel color={C.lime} mb={5}>소모량</SLabel>
+        <div style={{fontSize:26,fontWeight:900,color:C.lime,fontVariantNumeric:'tabular-nums',letterSpacing:'-0.02em'}}>{tdee?tdee.toLocaleString():'--'}</div>
+        <div style={{fontSize:11,color:C.text3,marginTop:3}}>kcal/일</div>
+      </div>
+      <div style={{flex:'0 0 auto',width:2,background:C.border,borderRadius:1,margin:'8px 0'}}/>
+      <div style={{flex:1,background:C.surface2,borderRadius:14,padding:'16px 14px'}}>
+        <SLabel color={C.blue} mb={5}>운동+</SLabel>
+        <div style={{fontSize:20,fontWeight:700,color:C.blue,fontVariantNumeric:'tabular-nums'}}>{exerciseBonus?`+${exerciseBonus}`:'0'}</div>
+        <div style={{fontSize:11,color:C.text3,marginTop:3}}>kcal/일</div>
+      </div>
+    </div>
+  );
+}
+
+// 음식 드롭다운
+function FoodDropdown({results,onSelect}){
+  if(!results.length)return null;
+  return <div style={{background:C.surface2,border:`1px solid ${C.border2}`,borderRadius:14,overflow:'hidden',marginTop:6}}>
+    {results.map(([name,cal,cat])=>(
+      <div key={name} className="food-row tap" onClick={()=>onSelect(name,cal)}
+        style={{padding:'11px 14px',display:'flex',justifyContent:'space-between',alignItems:'center',fontSize:14,borderBottom:`1px solid ${C.border}`,transition:'background 0.1s'}}>
+        <span style={{color:C.text,fontWeight:500}}>{name}
+          <span style={{color:C.text3,fontSize:12,fontWeight:400,marginLeft:6}}>{CAT_LABEL[cat]}</span>
+        </span>
+        <span style={{color:C.amber,fontVariantNumeric:'tabular-nums',fontSize:13,fontWeight:700}}>{cal.toLocaleString()}</span>
+      </div>
+    ))}
+  </div>;
+}
+
+// ═══════════════════════════════════════════════════════════
+// HOME TAB
+// ═══════════════════════════════════════════════════════════
+function HomeTab({profile,setProfile,routine,setRoutine,bmr,tdee,todayIntake,todayBalance,nextWeekWeight,exerciseBonus,suggestions,personalization,onNavigate}){
+  const[showProfile,setShowProfile]=useState(false);
+  const[showRoutine,setShowRoutine]=useState(false);
+  const[newEx,setNewEx]=useState({key:'빠르게 걷기',duration:30,frequency:3,intensity:'medium'});
+  const isOver=todayBalance>0;
+  const intakeRatio=tdee>0?Math.min(1.3,todayIntake/tdee):0;
+
+  const SUG_MAP={
+    sugLighterDinner:'저녁을 가볍게, 물 한 잔 더, 짧은 산책이 내일 체중 변동을 줄여줄 수 있어요.',
+    sugWaterRetention:'내일 체중이 오른다면 수분 정체일 가능성이 높아요. 걱정하지 않아도 돼요.',
+    sugAddWorkout:'꾸준히 할 수 있는 작은 운동 하나가 1주일 뒤 결과를 크게 바꿀 수 있어요.',
+    sugSteadyPattern:'현재 리듬이 안정적이에요. 무리하게 줄이기보다 지금 패턴을 유지해 보세요.',
+    sugApproxLogging:'기록이 정확하지 않아도 괜찮아요. 데이터가 쌓일수록 예측이 정밀해져요.',
+  };
+  const META_MAP={high:'기초대사 보정 +',low:'기초대사 보정 −',normal:'예측 정확도 양호'};
+  const REC_MAP={fast:'빠름',normal:'보통',slow:'느림'};
+
+  return (
+    <div style={{padding:'0 16px 32px'}}>
+      {/* 히어로 — 오늘 수지 */}
+      <HeroCard isOver={isOver}>
+        <SLabel color={isOver?C.red:C.lime} mb={8}>오늘 칼로리 수지</SLabel>
+        <div style={{display:'flex',alignItems:'baseline',gap:8,marginBottom:6}}>
+          <div style={{fontSize:72,fontWeight:900,color:isOver?C.red:C.lime,lineHeight:1,fontVariantNumeric:'tabular-nums',letterSpacing:'-0.04em'}}>
+            {isOver?'+':''}{todayBalance.toLocaleString()}
+          </div>
+          <div style={{fontSize:16,color:C.text2,fontWeight:500}}>kcal</div>
+        </div>
+        {/* 진행 바 */}
+        <div style={{height:4,background:C.border2,borderRadius:2,marginBottom:14,overflow:'hidden'}}>
+          <div style={{width:`${Math.min(100,intakeRatio*100)}%`,height:'100%',background:isOver?C.red:C.lime,borderRadius:2,transition:'width 0.7s cubic-bezier(.4,0,.2,1)'}}/>
+        </div>
+        <div style={{display:'flex',justifyContent:'space-between',fontSize:13,color:C.text2,marginBottom:18}}>
+          <span>섭취 <b style={{color:C.text,fontVariantNumeric:'tabular-nums',fontWeight:700}}>{todayIntake.toLocaleString()}</b></span>
+          <span>소모 <b style={{color:C.text,fontVariantNumeric:'tabular-nums',fontWeight:700}}>{tdee.toLocaleString()}</b></span>
+          <span>1주 뒤 <b style={{color:C.blue,fontWeight:700}}>{nextWeekWeight.toFixed(2)} kg</b></span>
+        </div>
+        <div style={{display:'flex',gap:8}}>
+          <SBtn onClick={()=>onNavigate('record')} ghost style={{flex:1,fontSize:14}}>기록하기</SBtn>
+          <SBtn onClick={()=>onNavigate('sim')} color={C.amber} style={{flex:1.2,fontSize:14}}>먹으면 어떻게 될까?</SBtn>
+        </div>
+      </HeroCard>
+
+      {/* 통계 */}
+      <StatRow bmr={bmr} tdee={tdee} exerciseBonus={exerciseBonus}/>
+
+      {/* 코멘트 */}
+      <SCard style={{borderLeft:`3px solid ${C.lime}`,borderLeftWidth:3,borderTopLeftRadius:4,borderBottomLeftRadius:4}}>
+        <SLabel color={C.lime} mb={10}>오늘의 코멘트</SLabel>
+        <p style={{fontSize:15,color:C.text,lineHeight:1.75,margin:'0 0 8px',fontWeight:400}}>
+          {SUG_MAP[suggestions?.primary]||SUG_MAP.sugApproxLogging}
+        </p>
+        {suggestions?.secondary?.map((key,i)=>(
+          <p key={i} style={{fontSize:13,color:C.text2,lineHeight:1.7,margin:'6px 0 0'}}>
+            {SUG_MAP[key]||key}
+          </p>
+        ))}
+      </SCard>
+
+      {/* 나의 패턴 */}
+      {personalization&&(
+        <SCard style={{borderLeft:`3px solid ${C.blue}`,borderTopLeftRadius:4,borderBottomLeftRadius:4}}>
+          <SLabel color={C.blue} mb={12}>나의 패턴</SLabel>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:8}}>
+            {[
+              {label:'대사 보정',value:`${personalization.adjKcal>0?'-':'+'}${Math.abs(personalization.adjKcal)} kcal`},
+              {label:'패턴 평가',value:META_MAP[personalization.metabolismTag]||'분석 중'},
+              {label:'회복 속도',value:REC_MAP[personalization.recoverySpeed]||'보통'},
+            ].map((item,i)=>(
+              <div key={i} style={{background:C.surface2,borderRadius:12,padding:'12px 10px'}}>
+                <SLabel mb={4} color={C.text3}>{item.label}</SLabel>
+                <div style={{fontSize:13,color:C.blue,fontWeight:700,lineHeight:1.3}}>{item.value}</div>
+              </div>
+            ))}
+          </div>
+        </SCard>
+      )}
+
+      {/* 프로필 접이식 */}
+      <SCard noPad>
+        <button className="tap" onClick={()=>setShowProfile(v=>!v)}
+          style={{width:'100%',background:'none',border:'none',padding:'18px 20px',display:'flex',justifyContent:'space-between',alignItems:'center',color:C.text}}>
+          <div style={{fontWeight:700,fontSize:15}}>프로필</div>
+          <div style={{fontSize:13,color:C.text3,fontWeight:400}}>
+            {profile.age}세 {profile.gender==='male'?'남':'여'} · {profile.height}cm · {profile.weight}kg
+            <span style={{marginLeft:8,color:C.text3}}>{showProfile?'▲':'▼'}</span>
+          </div>
+        </button>
+        {showProfile&&(
+          <div style={{padding:'0 20px 20px',display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+            {[{label:'나이',key:'age',type:'number'},{label:'키 (cm)',key:'height',type:'number'},{label:'체중 (kg)',key:'weight',type:'number'},{label:'체지방률 (%)',key:'bodyFat',type:'number'}].map(f=>(
+              <div key={f.key}><SLabel mb={6}>{f.label}</SLabel>
+                <SInput type={f.type} value={profile[f.key]} onChange={e=>setProfile(p=>({...p,[f.key]:Number(e.target.value)}))} style={{padding:'10px 12px',fontSize:14}}/>
+              </div>
+            ))}
+            <div><SLabel mb={6}>성별</SLabel>
+              <SSelect value={profile.gender} onChange={e=>setProfile(p=>({...p,gender:e.target.value}))} style={{fontSize:14,padding:'10px 12px'}}>
+                <option value="male">남성</option><option value="female">여성</option>
+              </SSelect>
+            </div>
+          </div>
+        )}
+      </SCard>
+
+      {/* 루틴 접이식 */}
+      <SCard noPad>
+        <button className="tap" onClick={()=>setShowRoutine(v=>!v)}
+          style={{width:'100%',background:'none',border:'none',padding:'18px 20px',display:'flex',justifyContent:'space-between',alignItems:'center',color:C.text}}>
+          <div style={{fontWeight:700,fontSize:15}}>루틴</div>
+          <div style={{fontSize:13,color:C.text3,fontWeight:400}}>
+            {ACTIVITY_OPTIONS.find(a=>a.key===routine.activityLevel)?.label} · 운동 {routine.exercises.length}개
+            <span style={{marginLeft:8}}>{showRoutine?'▲':'▼'}</span>
+          </div>
+        </button>
+        {showRoutine&&(
+          <div style={{padding:'0 20px 20px'}}>
+            <SLabel mb={6}>활동 수준</SLabel>
+            <SSelect value={routine.activityLevel} onChange={e=>setRoutine(r=>({...r,activityLevel:e.target.value}))} style={{marginBottom:16,fontSize:14,padding:'10px 12px'}}>
+              {ACTIVITY_OPTIONS.map(o=><option key={o.key} value={o.key}>{o.label}</option>)}
+            </SSelect>
+            {routine.exercises.length>0&&<>
+              <SLabel mb={8}>등록된 운동</SLabel>
+              {routine.exercises.map(ex=>(
+                <div key={ex.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'10px 0',borderBottom:`1px solid ${C.border}`,fontSize:14,color:C.text2}}>
+                  <span>{ex.key} <span style={{color:C.text3}}>· {ex.duration}분 × {ex.frequency}회/주</span></span>
+                  <button className="tap" onClick={()=>setRoutine(r=>({...r,exercises:r.exercises.filter(e=>e.id!==ex.id)}))}
+                    style={{background:'none',border:'none',color:C.text3,fontSize:18,lineHeight:1,padding:'0 4px'}}>×</button>
+                </div>
+              ))}
+            </>}
+            <div style={{marginTop:16,display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginBottom:10}}>
+              <div><SLabel mb={6}>종류</SLabel>
+                <SSelect value={newEx.key} onChange={e=>setNewEx(n=>({...n,key:e.target.value}))} style={{fontSize:13,padding:'9px 12px'}}>
+                  {EXERCISE_LIST.map(e=><option key={e.key} value={e.key}>{e.key}</option>)}
+                </SSelect>
+              </div>
+              <div><SLabel mb={6}>시간 (분)</SLabel>
+                <SInput type="number" value={newEx.duration} onChange={e=>setNewEx(n=>({...n,duration:Number(e.target.value)}))} style={{padding:'9px 12px',fontSize:14}}/>
+              </div>
+              <div><SLabel mb={6}>주 횟수</SLabel>
+                <SInput type="number" value={newEx.frequency} onChange={e=>setNewEx(n=>({...n,frequency:Number(e.target.value)}))} style={{padding:'9px 12px',fontSize:14}}/>
+              </div>
+            </div>
+            <SBtn className="tap" onClick={()=>setRoutine(r=>({...r,exercises:[...r.exercises,{...newEx,id:`${Date.now()}`}]}))} small style={{width:'100%',background:C.surface2,color:C.text,border:`1px solid ${C.border2}`}}>+ 운동 추가</SBtn>
+          </div>
+        )}
+      </SCard>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+// RECORD TAB
+// ═══════════════════════════════════════════════════════════
+function RecordTab({todayDate,tdee,profile,setProfile,routine,meals,setMeals,weightLog,setWeightLog,dailyRecords,setDailyRecords}){
+  const[activeDate,setActiveDate]=useState(todayDate);
+  const[query,setQuery]=useState('');
+  const[mealType,setMealType]=useState('dinner');
+  const[selFood,setSelFood]=useState(null);
+  const[qty,setQty]=useState(1);
+  const[manualCal,setManualCal]=useState('');
+  const[ctx,setCtx]=useState({steps:'',sleep:'',weight:'',activityLevel:'sedentary',exerciseKey:'',exerciseMin:'',intensity:'medium',alcohol:false,bloating:false,notes:''});
+  const recentDates=getRecentDates(7);
+  const results=useMemo(()=>selFood?[]:searchFoods(query,7),[query,selFood]);
+  const dayMeals=meals.filter(m=>m.date===activeDate);
+  const dayIntake=dayMeals.reduce((s,m)=>s+m.calories,0);
+  const dayBalance=dayIntake-tdee;
+  const previewCal=selFood?(manualCal?Number(manualCal):Math.round(selFood[1]*qty)):0;
+
+  useEffect(()=>{
+    const rec=dailyRecords.find(r=>r.date===activeDate)||{};
+    const wl=weightLog.find(w=>w.date===activeDate);
+    setCtx({steps:rec.steps||'',sleep:rec.sleepHours||'',weight:wl?.weight||'',activityLevel:rec.activityLevel||'sedentary',exerciseKey:rec.exerciseKey||'',exerciseMin:rec.exerciseMin||'',intensity:rec.intensity||'medium',alcohol:!!rec.alcohol,bloating:!!rec.bloating,notes:rec.notes||''});
+    setQuery('');setSelFood(null);setQty(1);setManualCal('');
+  },[activeDate]);
+
+  const addMeal=()=>{
+    if(!selFood)return;
+    const cal=manualCal?Number(manualCal):undefined;
+    const entry=buildMealEntry({date:activeDate,name:selFood[0],quantity:qty,mealType,calories:cal});
+    setMeals(prev=>[...prev,entry]);
+    setQuery('');setSelFood(null);setQty(1);setManualCal('');
+  };
+  const saveRecord=()=>{
+    const payload={date:activeDate,steps:ctx.steps,sleepHours:ctx.sleep,activityLevel:ctx.activityLevel,exerciseKey:ctx.exerciseKey,exerciseMin:ctx.exerciseMin,intensity:ctx.intensity,alcohol:ctx.alcohol,bloating:ctx.bloating,notes:ctx.notes};
+    setDailyRecords(prev=>{const x=prev.filter(r=>r.date!==activeDate);return[...x,payload].sort((a,b)=>a.date.localeCompare(b.date));});
+    if(ctx.weight){
+      const w=Number(ctx.weight);
+      setWeightLog(prev=>{const x=prev.filter(r=>r.date!==activeDate);return[...x,{date:activeDate,weight:w}].sort((a,b)=>a.date.localeCompare(b.date));});
+      if(activeDate===todayDate)setProfile(p=>({...p,weight:w}));
+    }
+  };
+  const recentFoodNames=[...new Set([...meals].reverse().map(m=>m.name))].slice(0,8);
+
+  return(
+    <div style={{padding:'0 16px 32px'}}>
+      {/* 날짜 스트립 */}
+      <div style={{display:'flex',gap:6,marginBottom:16,overflowX:'auto',paddingBottom:4}}>
+        {recentDates.map(d=>{
+          const active=d===activeDate;const hasMeals=meals.some(m=>m.date===d);
+          return <button key={d} className="date-btn tap" onClick={()=>setActiveDate(d)} style={{
+            flex:'0 0 auto',background:active?C.lime:C.surface2,
+            border:`1px solid ${active?C.lime:C.border}`,
+            borderRadius:12,padding:'8px 10px',
+            color:active?C.bg:C.text2,fontFamily:'inherit',textAlign:'center',minWidth:46}}>
+            <div style={{fontSize:10,fontWeight:700}}>{dayLabel(d)}</div>
+            <div style={{fontSize:15,fontWeight:900,fontVariantNumeric:'tabular-nums'}}>{d.slice(8)}</div>
+            {hasMeals&&<div style={{width:4,height:4,borderRadius:'50%',background:active?C.bg:C.amber,margin:'3px auto 0'}}/>}
+          </button>;
+        })}
+      </div>
+
+      {/* 당일 요약 */}
+      <div style={{background:C.surface,borderRadius:18,border:`1px solid ${C.border}`,padding:'18px 20px',marginBottom:12,display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+        <div>
+          <SLabel mb={4}>{activeDate===todayDate?'오늘':activeDate.slice(5).replace('-','/')}</SLabel>
+          <div style={{fontSize:32,fontWeight:900,color:dayBalance>0?C.red:C.lime,fontVariantNumeric:'tabular-nums',letterSpacing:'-0.03em'}}>
+            {dayBalance>0?'+':''}{dayBalance.toLocaleString()} kcal
+          </div>
+        </div>
+        <div style={{textAlign:'right',fontSize:13,color:C.text2,lineHeight:2}}>
+          <div>섭취 <b style={{color:C.text,fontWeight:700}}>{dayIntake.toLocaleString()}</b></div>
+          <div style={{color:C.text3}}>{dayMeals.length}개 식사</div>
+        </div>
+      </div>
+
+      {/* 식사 추가 */}
+      <SCard>
+        <SLabel mb={12}>식사 추가</SLabel>
+        <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:12}}>
+          {MEAL_TYPES.map(mt=>(
+            <SBtn key={mt.key} onClick={()=>setMealType(mt.key)} small
+              style={{background:mealType===mt.key?C.lime:C.surface2,color:mealType===mt.key?C.bg:C.text2,border:`1px solid ${mealType===mt.key?C.lime:C.border}`,fontSize:13}}>
+              {mt.label}
+            </SBtn>
+          ))}
+        </div>
+        {selFood?(
+          <div style={{background:C.surface2,borderRadius:14,padding:'14px',marginBottom:12}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}>
+              <div style={{fontSize:16,fontWeight:700,color:C.text}}>{selFood[0]}</div>
+              <button className="tap" onClick={()=>{setSelFood(null);setQuery('');setManualCal('');setQty(1);}}
+                style={{background:'none',border:'none',color:C.text3,fontSize:20,lineHeight:1}}>×</button>
+            </div>
+            <div style={{display:'flex',gap:8,marginBottom:10}}>
+              <div style={{flex:1}}><SLabel mb={5}>수량</SLabel><SInput type="number" value={qty} onChange={e=>setQty(Number(e.target.value))} style={{padding:'10px 12px',fontSize:14}}/></div>
+              <div style={{flex:1}}><SLabel mb={5}>직접 입력 (kcal)</SLabel><SInput type="number" value={manualCal} onChange={e=>setManualCal(e.target.value)} placeholder={String(selFood[1]*qty)} style={{padding:'10px 12px',fontSize:14}}/></div>
+            </div>
+            <div style={{fontSize:13,color:C.text2,marginBottom:12}}>
+              예상 <b style={{color:C.amber,fontWeight:700,fontSize:15}}>{previewCal.toLocaleString()} kcal</b>
+            </div>
+            <SBtn onClick={addMeal} style={{width:'100%'}}>+ 식사 추가</SBtn>
+          </div>
+        ):(
+          <>
+            <SInput value={query} onChange={e=>setQuery(e.target.value)} placeholder="음식 검색 (예: 비빔밥, 치킨)" style={{marginBottom:6}}/>
+            <FoodDropdown results={results} onSelect={(name,cal)=>{setSelFood(RAW_FOODS.find(f=>f[0]===name)||[name,cal,'h',0,0,0]);setQuery(name);}}/>
+          </>
+        )}
+        {!selFood&&recentFoodNames.length>0&&(
+          <div style={{marginTop:12}}>
+            <SLabel mb={8}>최근 음식</SLabel>
+            <div style={{display:'flex',flexWrap:'wrap',gap:6}}>
+              {recentFoodNames.map(name=>{const f=RAW_FOODS.find(x=>x[0]===name);return(
+                <SBtn key={name} onClick={()=>{setSelFood(f||[name,350,'h',0,0,0]);setQuery(name);}} ghost small style={{fontSize:13}}>{name}</SBtn>
+              );})}
+            </div>
+          </div>
+        )}
+      </SCard>
+
+      {/* 하루 컨텍스트 */}
+      <SCard noPad>
+        <div style={{padding:'18px 20px 0',display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+          <div style={{fontWeight:700,fontSize:15,color:C.text}}>하루 기록</div>
+          <SBtn onClick={saveRecord} small style={{background:C.lime,color:C.bg,fontSize:13}}>저장</SBtn>
+        </div>
+        <div style={{padding:'0 20px 20px',display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+          {[{label:'체중 (kg)',key:'weight',type:'number'},{label:'걸음 수',key:'steps',type:'number'},{label:'수면 (시간)',key:'sleep',type:'number'}].map(f=>(
+            <div key={f.key}><SLabel mb={6}>{f.label}</SLabel>
+              <SInput type={f.type} value={ctx[f.key]} onChange={e=>setCtx(c=>({...c,[f.key]:e.target.value}))} style={{padding:'10px 12px',fontSize:14}}/>
+            </div>
+          ))}
+          <div><SLabel mb={6}>활동 수준</SLabel>
+            <SSelect value={ctx.activityLevel} onChange={e=>setCtx(c=>({...c,activityLevel:e.target.value}))} style={{fontSize:14,padding:'10px 12px'}}>
+              {ACTIVITY_OPTIONS.map(o=><option key={o.key} value={o.key}>{o.label}</option>)}
+            </SSelect>
+          </div>
+          <div><SLabel mb={6}>운동 종류</SLabel>
+            <SSelect value={ctx.exerciseKey} onChange={e=>setCtx(c=>({...c,exerciseKey:e.target.value}))} style={{fontSize:14,padding:'10px 12px'}}>
+              <option value="">없음</option>{EXERCISE_LIST.map(e=><option key={e.key} value={e.key}>{e.key}</option>)}
+            </SSelect>
+          </div>
+          <div><SLabel mb={6}>운동 시간 (분)</SLabel>
+            <SInput type="number" value={ctx.exerciseMin} onChange={e=>setCtx(c=>({...c,exerciseMin:e.target.value}))} style={{padding:'10px 12px',fontSize:14}}/>
+          </div>
+        </div>
+        <div style={{padding:'0 20px',display:'flex',gap:8,marginBottom:12}}>
+          {[{key:'alcohol',label:'음주'},{key:'bloating',label:'붓기'}].map(f=>(
+            <button key={f.key} className="tap" onClick={()=>setCtx(c=>({...c,[f.key]:!c[f.key]}))}
+              style={{flex:1,padding:'12px',borderRadius:12,border:`1px solid ${ctx[f.key]?C.amber:C.border2}`,background:ctx[f.key]?C.amberDim:'transparent',color:ctx[f.key]?C.amber:C.text2,fontFamily:'inherit',fontWeight:700,fontSize:14,transition:'all 0.15s'}}>
+              {f.label}{ctx[f.key]?' ✓':''}
+            </button>
+          ))}
+        </div>
+        <div style={{padding:'0 20px 20px'}}>
+          <textarea value={ctx.notes} onChange={e=>setCtx(c=>({...c,notes:e.target.value}))} placeholder="메모 (외식, 짠 음식, 컨디션...)"
+            style={{width:'100%',background:C.surface2,border:`1px solid ${C.border2}`,borderRadius:12,padding:'12px 14px',color:C.text,fontSize:14,fontFamily:'inherit',resize:'none',outline:'none',boxSizing:'border-box',minHeight:64,lineHeight:1.6}}/>
+        </div>
+      </SCard>
+
+      {/* 식사 목록 */}
+      {dayMeals.length>0&&(
+        <SCard>
+          <SLabel mb={12}>{dayMeals.length}개 식사</SLabel>
+          {dayMeals.map((meal,i)=>(
+            <div key={meal.id}>
+              {i>0&&<Divider/>}
+              <div style={{display:'flex',alignItems:'center',gap:10,padding:'12px 0'}}>
+                <div style={{flex:1}}>
+                  <div style={{fontSize:15,color:C.text,fontWeight:500}}>{meal.name}
+                    {meal.quantity!==1&&<span style={{color:C.text3,fontSize:12,marginLeft:4}}>×{meal.quantity}</span>}
+                  </div>
+                  <div style={{fontSize:12,color:C.text3,marginTop:3}}>
+                    {MEAL_TYPES.find(t=>t.key===meal.mealType)?.label} · {CAT_LABEL[meal.category]}
+                    {meal.sodiumHigh&&' · 나트륨↑'}{meal.reactionTags.includes('heavy')&&' · 고지방'}
+                  </div>
+                </div>
+                <div style={{fontSize:15,color:C.amber,fontWeight:700,fontVariantNumeric:'tabular-nums'}}>{meal.calories.toLocaleString()}</div>
+                <button className="tap" onClick={()=>setMeals(prev=>prev.filter(m=>m.id!==meal.id))}
+                  style={{background:'none',border:'none',color:C.text3,fontSize:18,lineHeight:1,padding:'4px 6px'}}>×</button>
+              </div>
+            </div>
+          ))}
+        </SCard>
+      )}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+// PREDICT TAB
+// ═══════════════════════════════════════════════════════════
+function PredictTab({profile,tdee,tdeeNoEx,avgIntake,goal,setGoal,personalization}){
+  const extraBurn=exerciseBurn('빠르게 걷기',30,profile.weight);
+  const boostedTdee=tdee+extraBurn;
+  const proj1=useMemo(()=>generateProjection(profile.weight,tdeeNoEx,avgIntake,60),[profile.weight,tdeeNoEx,avgIntake]);
+  const proj2=useMemo(()=>generateProjection(profile.weight,tdee,avgIntake,60),[profile.weight,tdee,avgIntake]);
+  const proj3=useMemo(()=>generateProjection(profile.weight,boostedTdee,avgIntake,60),[profile.weight,boostedTdee,avgIntake]);
+  const chartData=proj2.map((p,i)=>({day:p.day,'운동 없음':proj1[i]?.weight,'현재 루틴':p.weight,'운동 추가':proj3[i]?.weight}));
+  const checkpoints=[{label:'1주',days:7},{label:'1달',days:30},{label:'2달',days:60}].map(c=>({...c,current:proj2[c.days]?.weight,boost:proj3[c.days]?.weight}));
+  const lossNeeded=profile.weight-goal.targetWeight;
+  const dailyDeficit=goal.targetDays>0?Math.round((lossNeeded*KCAL_PER_KG)/goal.targetDays):0;
+  const targetIntake=Math.round(tdee-dailyDeficit);
+  const cutNeeded=Math.max(0,avgIntake-targetIntake);
+  const META_MSG={high:'기초 소모가 예측보다 느린 경향이에요.',low:'기초 소모가 예측보다 빠른 경향이에요.',normal:'평균적인 대사량과 예측이 잘 맞고 있어요.'};
+
+  return(
+    <div style={{padding:'0 16px 32px'}}>
+      <SCard style={{background:`linear-gradient(160deg,rgba(77,196,255,0.08) 0%,${C.surface} 55%)`,borderColor:'rgba(77,196,255,0.2)'}}>
+        <SLabel color={C.blue} mb={10}>장기 체중 예측 — 60일</SLabel>
+        <div style={{fontSize:14,color:C.text2,lineHeight:1.7,marginBottom:14}}>
+          기록이 쌓일수록 예측이 내 몸에 맞게 조정돼요.{' '}
+          {personalization&&<span style={{color:C.blue}}>{META_MSG[personalization.metabolismTag]}</span>}
+        </div>
+        <div style={{display:'flex',gap:16,fontSize:12,flexWrap:'wrap'}}>
+          <span style={{color:C.text3}}>── 운동 없음 {tdeeNoEx.toLocaleString()}</span>
+          <span style={{color:C.lime}}>── 현재 루틴 {tdee.toLocaleString()}</span>
+          <span style={{color:C.blue}}>── +운동 {boostedTdee.toLocaleString()}</span>
+        </div>
+      </SCard>
+
+      <SCard style={{padding:'16px 8px 16px 0'}}>
+        <div style={{height:220}}>
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={chartData} margin={{top:4,right:12,left:0,bottom:0}}>
+              <defs>
+                <linearGradient id="gLime" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={C.lime} stopOpacity={0.2}/><stop offset="95%" stopColor={C.lime} stopOpacity={0}/>
+                </linearGradient>
+                <linearGradient id="gBlue" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={C.blue} stopOpacity={0.15}/><stop offset="95%" stopColor={C.blue} stopOpacity={0}/>
+                </linearGradient>
+              </defs>
+              <CartesianGrid stroke={C.border} strokeDasharray="4 4"/>
+              <XAxis dataKey="day" stroke={C.text3} fontSize={11} tickFormatter={v=>v===0?'시작':`${v}일`} interval={14}/>
+              <YAxis stroke={C.text3} fontSize={11} domain={['auto','auto']} tickFormatter={v=>`${v}kg`} width={46}/>
+              <Tooltip {...TOOLTIP_STYLE} formatter={(v,name)=>[`${v} kg`,name]} labelFormatter={v=>`${v}일 후`}/>
+              <Area type="monotone" dataKey="운동 없음" stroke={C.text3} strokeWidth={1.5} strokeDasharray="5 4" fill="none" dot={false}/>
+              <Area type="monotone" dataKey="현재 루틴" stroke={C.lime} strokeWidth={3} fill="url(#gLime)" dot={false}/>
+              <Area type="monotone" dataKey="운동 추가" stroke={C.blue} strokeWidth={2.5} fill="url(#gBlue)" dot={false}/>
+              <ReferenceLine y={goal.targetWeight} stroke={C.amber} strokeDasharray="3 3" label={{value:'목표',fill:C.amber,fontSize:11,position:'insideTopRight'}}/>
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </SCard>
+
+      <SLabel mb={10}>주요 체크포인트</SLabel>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8,marginBottom:12}}>
+        {checkpoints.map(cp=>(
+          <div key={cp.label} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:16,padding:'16px 12px',textAlign:'center'}}>
+            <SLabel mb={8}>{cp.label}</SLabel>
+            <div style={{fontSize:22,fontWeight:900,color:C.lime,fontVariantNumeric:'tabular-nums',lineHeight:1}}>{cp.current?.toFixed(1)}</div>
+            <div style={{fontSize:11,color:C.text3,margin:'4px 0 8px'}}>kg</div>
+            <div style={{fontSize:11,color:C.blue,fontWeight:500}}>+운동 {cp.boost?.toFixed(1)}</div>
+          </div>
+        ))}
+      </div>
+
+      <SCard style={{borderTop:`2px solid ${C.amber}`}}>
+        <SLabel color={C.amber} mb={12}>목표 플랜</SLabel>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginBottom:16}}>
+          <div><SLabel mb={6}>목표 체중 (kg)</SLabel>
+            <SInput type="number" value={goal.targetWeight} onChange={e=>setGoal(g=>({...g,targetWeight:Number(e.target.value)}))} style={{padding:'10px 12px',fontSize:14}}/>
+          </div>
+          <div><SLabel mb={6}>기간 (일)</SLabel>
+            <SInput type="number" value={goal.targetDays} onChange={e=>setGoal(g=>({...g,targetDays:Number(e.target.value)}))} style={{padding:'10px 12px',fontSize:14}}/>
+          </div>
+        </div>
+        <div style={{background:C.surface2,borderRadius:14,padding:'16px',display:'grid',gap:10,fontSize:14}}>
+          {[{label:'현재',val:`${profile.weight} kg`,color:C.text},{label:'목표',val:`${goal.targetWeight} kg`,color:C.amber},{label:'하루 조정량',val:`${dailyDeficit>0?`-${dailyDeficit.toLocaleString()}`:'0'} kcal`,color:dailyDeficit>500?C.red:C.lime},{label:'목표 섭취량',val:`${targetIntake.toLocaleString()} kcal/일`,color:C.text}].map(item=>(
+            <div key={item.label} style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+              <span style={{color:C.text2}}>{item.label}</span>
+              <b style={{color:item.color,fontVariantNumeric:'tabular-nums'}}>{item.val}</b>
+            </div>
+          ))}
+          {cutNeeded>0&&<div style={{color:C.text3,fontSize:13,borderTop:`1px solid ${C.border}`,paddingTop:10,lineHeight:1.6}}>
+            현재 평균 대비 하루 <b style={{color:C.amber}}>{cutNeeded.toLocaleString()} kcal</b> 줄이거나 운동으로 상쇄해야 해요.
+          </div>}
+        </div>
+      </SCard>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+// SIM TAB
+// ═══════════════════════════════════════════════════════════
+function SimTab({profile,tdee,avgIntake,cheatItems,setCheatItems,personalization}){
+  const[query,setQuery]=useState('');
+  const[selFood,setSelFood]=useState(null);
+  const[qty,setQty]=useState(1);
+  const[manualCal,setManualCal]=useState('');
+  const results=useMemo(()=>selFood?[]:searchFoods(query,6),[query,selFood]);
+  const addItem=()=>{
+    if(!selFood)return;
+    const cal=manualCal?Number(manualCal):Math.round(selFood[1]*qty);
+    const entry=buildMealEntry({date:todayStr(),name:selFood[0],quantity:qty,mealType:'lateNight',calories:cal});
+    setCheatItems(prev=>[...prev,entry]);
+    setQuery('');setSelFood(null);setQty(1);setManualCal('');
+  };
+  const sim=useMemo(()=>cheatItems.length?simulateCheat(profile.weight,tdee,cheatItems,avgIntake,personalization):null,[cheatItems,profile.weight,tdee,avgIntake,personalization]);
+  const adjSim=useMemo(()=>cheatItems.length?simulateCheat(profile.weight,tdee+exerciseBurn('빠르게 걷기',40,profile.weight),cheatItems,Math.max(avgIntake-250,1200),personalization):null,[cheatItems,profile.weight,tdee,avgIntake,personalization]);
+  const recoveryDiff=sim&&adjSim?parseFloat((sim.data.find(d=>d.label==='3일후')?.w-adjSim.data.find(d=>d.label==='3일후')?.w).toFixed(2)):0;
+
+  return(
+    <div style={{padding:'0 16px 32px'}}>
+      <SCard style={{background:`linear-gradient(160deg,rgba(255,187,77,0.1) 0%,${C.surface} 55%)`,borderColor:'rgba(255,187,77,0.3)'}}>
+        <SLabel color={C.amber} mb={10}>단기 이벤트 시뮬레이터</SLabel>
+        <p style={{fontSize:14,color:C.text2,lineHeight:1.75}}>
+          과식·음주 후 체중 변화에서 수분(일시적)과 체지방(실제)을 분리해 보여줘요. 작은 노력으로 얼마나 빨리 회복할 수 있는지도 비교할 수 있어요.
+        </p>
+      </SCard>
+
+      <SCard>
+        <SLabel mb={12}>먹은 것 추가</SLabel>
+        {selFood?(
+          <div style={{background:C.surface2,borderRadius:14,padding:'14px',marginBottom:12}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}>
+              <span style={{fontSize:16,fontWeight:700,color:C.text}}>{selFood[0]}</span>
+              <button className="tap" onClick={()=>{setSelFood(null);setQuery('');}}
+                style={{background:'none',border:'none',color:C.text3,fontSize:20,lineHeight:1}}>×</button>
+            </div>
+            <div style={{display:'flex',gap:8,marginBottom:12}}>
+              <SInput type="number" value={qty} onChange={e=>setQty(Number(e.target.value))} placeholder="수량" style={{padding:'10px 12px',fontSize:14}}/>
+              <SInput type="number" value={manualCal} onChange={e=>setManualCal(e.target.value)} placeholder={`${selFood[1]}kcal`} style={{padding:'10px 12px',fontSize:14}}/>
+            </div>
+            <SBtn onClick={addItem} color={C.amber} style={{width:'100%'}}>+ 추가</SBtn>
+          </div>
+        ):(
+          <>
+            <SInput value={query} onChange={e=>setQuery(e.target.value)} placeholder="음식·음료 검색" style={{marginBottom:6}}/>
+            <FoodDropdown results={results} onSelect={(name)=>{setSelFood(RAW_FOODS.find(f=>f[0]===name)||[name,350,'h',0,0,0]);setQuery(name);}}/>
+          </>
+        )}
+      </SCard>
+
+      {cheatItems.length>0&&(
+        <SCard>
+          <SLabel mb={12}>이벤트 목록</SLabel>
+          <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:16}}>
+            {cheatItems.map(item=>(
+              <div key={item.id} style={{background:C.amberDim,border:`1px solid rgba(255,187,77,0.4)`,borderRadius:20,padding:'7px 14px',display:'flex',alignItems:'center',gap:8}}>
+                <span style={{fontSize:14,color:C.amber,fontWeight:500}}>{item.name}</span>
+                <span style={{fontSize:12,color:C.text3,fontVariantNumeric:'tabular-nums'}}>{item.calories.toLocaleString()}</span>
+                <button className="tap" onClick={()=>setCheatItems(p=>p.filter(i=>i.id!==item.id))}
+                  style={{background:'none',border:'none',color:C.text3,fontSize:14,padding:0,lineHeight:1}}>×</button>
+              </div>
+            ))}
+          </div>
+          {sim&&<div style={{display:'grid',gap:10,fontSize:14}}>
+            {[{label:'총 섭취량',val:`${sim.totalCal.toLocaleString()} kcal`,color:C.amber},
+              {label:'소모량 초과',val:`+${sim.surplus.toLocaleString()} kcal`,color:C.red},
+              {label:'예상 수분 증가',val:`+${sim.waterWeight.toFixed(2)} kg`,color:C.blue},
+              {label:'예상 최대 지방 증가',val:`+${sim.fatGain.toFixed(3)} kg`,color:C.red}
+            ].map(item=>(
+              <div key={item.label} style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                <span style={{color:C.text2}}>{item.label}</span>
+                <b style={{color:item.color,fontVariantNumeric:'tabular-nums'}}>{item.val}</b>
+              </div>
+            ))}
+          </div>}
+        </SCard>
+      )}
+
+      {sim&&(
+        <>
+          <SCard style={{padding:'16px 8px 16px 0'}}>
+            <div style={{padding:'0 8px 12px 16px',fontSize:14,fontWeight:700,color:C.text}}>회복 예측선</div>
+            <div style={{height:200}}>
+              <ResponsiveContainer>
+                <AreaChart data={sim.data} margin={{top:4,right:14,left:0,bottom:0}}>
+                  <defs>
+                    <linearGradient id="gAmber" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={C.amber} stopOpacity={0.25}/><stop offset="95%" stopColor={C.amber} stopOpacity={0}/>
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke={C.border} strokeDasharray="4 4"/>
+                  <XAxis dataKey="label" stroke={C.text3} fontSize={11}/>
+                  <YAxis stroke={C.text3} fontSize={11} domain={['auto','auto']} tickFormatter={v=>`${v}kg`} width={46}/>
+                  <Tooltip {...TOOLTIP_STYLE} formatter={v=>[`${v} kg`,'예측 체중']}/>
+                  <ReferenceLine y={profile.weight} stroke={C.text3} strokeDasharray="3 3" label={{value:'현재',fill:C.text3,fontSize:11,position:'insideTopRight'}}/>
+                  <Area type="monotone" dataKey="w" stroke={C.amber} strokeWidth={3} fill="url(#gAmber)" dot={{r:4,fill:C.amber,stroke:C.bg,strokeWidth:2}}/>
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </SCard>
+
+          <SCard>
+            <SLabel mb={12}>기본 회복 vs 적극 회복</SLabel>
+            <div style={{fontSize:13,color:C.text2,lineHeight:1.7,marginBottom:16}}>적극 회복: 다음날 250kcal 줄이기 + 40분 빠르게 걷기</div>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginBottom:12}}>
+              {[{label:'기본 회복 (3일 후)',val:sim.data.find(d=>d.label==='3일후')?.w,color:C.text},
+                {label:'적극 회복 (3일 후)',val:adjSim?.data.find(d=>d.label==='3일후')?.w,color:C.blue}
+              ].map(item=>(
+                <div key={item.label} style={{background:C.surface2,borderRadius:14,padding:'16px'}}>
+                  <SLabel mb={6}>{item.label}</SLabel>
+                  <div style={{fontSize:28,fontWeight:900,color:item.color,fontVariantNumeric:'tabular-nums'}}>{item.val?.toFixed(2)}</div>
+                  <div style={{fontSize:11,color:C.text3,marginTop:2}}>kg</div>
+                </div>
+              ))}
+            </div>
+            {recoveryDiff>0&&<div style={{background:C.blueDim,border:`1px solid rgba(77,196,255,0.2)`,borderRadius:12,padding:'14px',fontSize:14,color:C.text2,lineHeight:1.7}}>
+              이 작은 노력만으로 3일 뒤 체중을 <b style={{color:C.blue}}>{recoveryDiff.toFixed(2)} kg</b> 낮출 수 있어요.
+            </div>}
+          </SCard>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+// ANALYSIS TAB
+// ═══════════════════════════════════════════════════════════
+function AnalysisTab({weightLog,meals,dailyRecords,tdee,avgIntake,personalization}){
+  const compareData=useMemo(()=>{
+    if(weightLog.length<2)return null;
+    const sorted=[...weightLog].sort((a,b)=>a.date.localeCompare(b.date));
+    const start=sorted[0];const startDate=parseLocalDate(start.date);
+    return sorted.map(log=>{
+      const days=Math.round((parseLocalDate(log.date)-startDate)/86400000);
+      const exp=parseFloat(projectWeight(start.weight,avgIntake-tdee,days).toFixed(2));
+      return{date:log.date.slice(5),actual:parseFloat(log.weight.toFixed(2)),expected:exp,diff:parseFloat((log.weight-exp).toFixed(2))};
+    });
+  },[weightLog,avgIntake,tdee]);
+
+  const mealStats=useMemo(()=>({
+    delivery:meals.filter(m=>m.category==='d').length,
+    dineout:meals.filter(m=>m.category==='o').length,
+    total:meals.length,
+  }),[meals]);
+
+  const ctxStats=useMemo(()=>({
+    bloating:dailyRecords.filter(r=>r.bloating).length,
+    alcohol:dailyRecords.filter(r=>r.alcohol).length,
+    lowSleep:dailyRecords.filter(r=>Number(r.sleepHours)>0&&Number(r.sleepHours)<6).length,
+    total:dailyRecords.length,
+  }),[dailyRecords]);
+
+  const lastDiff=compareData?compareData[compareData.length-1]?.diff:null;
+  const META_MSG={high:'실제 체중 반응이 예상보다 더디게 줄고 있어요.',low:'실제 체중이 예상보다 빠르게 반응하고 있어요.',normal:'예상치와 실제 체중이 비교적 비슷하게 흘러가고 있어요.'};
+
+  return(
+    <div style={{padding:'0 16px 32px'}}>
+      {/* 예상 vs 실제 차트 */}
+      <SCard style={{padding:'16px 8px 16px 0'}}>
+        <div style={{padding:'0 8px 12px 16px'}}>
+          <SLabel color={C.lime} mb={4}>예상 vs 실제 체중</SLabel>
+          {compareData===null&&<div style={{fontSize:14,color:C.text2,paddingTop:4,lineHeight:1.7}}>체중 기록이 2개 이상 쌓이면 예측과 실제를 비교할 수 있어요.</div>}
+        </div>
+        {compareData&&<div style={{height:220}}>
+          <ResponsiveContainer>
+            <LineChart data={compareData} margin={{top:4,right:14,left:0,bottom:0}}>
+              <CartesianGrid stroke={C.border} strokeDasharray="4 4"/>
+              <XAxis dataKey="date" stroke={C.text3} fontSize={10}/>
+              <YAxis stroke={C.text3} fontSize={11} domain={['auto','auto']} tickFormatter={v=>`${v}kg`} width={46}/>
+              <Tooltip {...TOOLTIP_STYLE} formatter={(v,name)=>[`${v} kg`,name]}/>
+              <Line type="monotone" dataKey="expected" stroke={C.text3} strokeWidth={2} strokeDasharray="5 4" dot={false} name="예상"/>
+              <Line type="monotone" dataKey="actual" stroke={C.lime} strokeWidth={3} dot={{r:4,fill:C.lime,stroke:C.bg,strokeWidth:2}} name="실제"/>
+            </LineChart>
+          </ResponsiveContainer>
+        </div>}
+        {lastDiff!==null&&<div style={{padding:'12px 16px 0'}}>
+          <span style={{fontSize:14,color:C.text2}}>오차 <b style={{color:Math.abs(lastDiff)<0.3?C.lime:C.amber,fontVariantNumeric:'tabular-nums'}}>{lastDiff>0?'+':''}{lastDiff} kg</b>
+          {' — '}{Math.abs(lastDiff)<0.3?'예측이 꽤 정확해요.':lastDiff>0?'실제가 더 높아요.':'실제가 더 낮아요.'}</span>
+        </div>}
+      </SCard>
+
+      {/* 개인화 패턴 */}
+      {personalization&&(
+        <SCard style={{borderLeft:`3px solid ${C.blue}`,borderTopLeftRadius:4,borderBottomLeftRadius:4}}>
+          <SLabel color={C.blue} mb={10}>개인화 패턴 분석</SLabel>
+          <p style={{fontSize:14,color:C.text2,lineHeight:1.75,margin:'0 0 16px'}}>{META_MSG[personalization.metabolismTag]}</p>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}>
+            {[{label:'대사량 보정',val:`${personalization.adjKcal>0?'-':'+'}${Math.abs(personalization.adjKcal)} kcal`,color:C.blue},
+              {label:'회복 속도',val:personalization.recoverySpeed==='fast'?'빠름':personalization.recoverySpeed==='slow'?'느림':'보통',color:C.blue}
+            ].map(item=>(
+              <div key={item.label} style={{background:C.surface2,borderRadius:12,padding:'14px'}}>
+                <SLabel mb={5}>{item.label}</SLabel>
+                <div style={{fontSize:15,fontWeight:700,color:item.color}}>{item.val}</div>
+              </div>
+            ))}
+          </div>
+        </SCard>
+      )}
+
+      {/* 생활 패턴 */}
+      <SCard>
+        <SLabel mb={14}>생활 패턴 <span style={{color:C.text3,fontWeight:400,textTransform:'none',letterSpacing:0,fontSize:12}}>({ctxStats.total}일 기록)</span></SLabel>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8}}>
+          {[{label:'음주',val:ctxStats.alcohol,color:C.red,warn:ctxStats.alcohol>3},
+            {label:'붓기',val:ctxStats.bloating,color:C.blue,warn:ctxStats.bloating>3},
+            {label:'수면 부족',val:ctxStats.lowSleep,color:C.amber,warn:ctxStats.lowSleep>2}
+          ].map(item=>(
+            <div key={item.label} style={{
+              background:item.warn?C.amberDim:C.surface2,
+              border:`1px solid ${item.warn?'rgba(255,187,77,0.35)':C.border}`,
+              borderRadius:14,padding:'16px 12px',textAlign:'center',
+            }}>
+              <div style={{width:8,height:8,borderRadius:'50%',background:item.color,margin:'0 auto 10px'}}/>
+              <div style={{fontSize:24,fontWeight:900,color:item.warn?C.amber:C.text,fontVariantNumeric:'tabular-nums',lineHeight:1}}>{item.val}</div>
+              <div style={{fontSize:11,color:C.text3,marginTop:6,fontWeight:500}}>{item.label}</div>
+            </div>
+          ))}
+        </div>
+      </SCard>
+
+      {/* 식사 분석 */}
+      <SCard>
+        <SLabel mb={14}>식사 분석 <span style={{color:C.text3,fontWeight:400,textTransform:'none',letterSpacing:0,fontSize:12}}>(총 {mealStats.total}회)</span></SLabel>
+        <div style={{display:'grid',gap:12}}>
+          {[{label:'배달',count:mealStats.delivery,color:C.red},
+            {label:'외식',count:mealStats.dineout,color:C.amber},
+            {label:'집밥',count:mealStats.total-mealStats.delivery-mealStats.dineout,color:C.lime}
+          ].map(item=>(
+            <div key={item.label}>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:13,marginBottom:6}}>
+                <span style={{color:C.text2,fontWeight:500}}>{item.label}</span>
+                <span style={{color:item.color,fontWeight:700,fontVariantNumeric:'tabular-nums'}}>
+                  {item.count}회{mealStats.total?` · ${Math.round(item.count/mealStats.total*100)}%`:''}
+                </span>
+              </div>
+              <div style={{height:5,background:C.border2,borderRadius:3,overflow:'hidden'}}>
+                <div style={{width:`${mealStats.total?Math.round(item.count/mealStats.total*100):0}%`,height:'100%',background:item.color,borderRadius:3,transition:'width 0.5s'}}/>
+              </div>
+            </div>
+          ))}
+        </div>
+        {mealStats.delivery+mealStats.dineout>mealStats.total*0.5&&mealStats.total>0&&(
+          <div style={{marginTop:14,fontSize:13,color:C.amber,background:C.amberDim,border:`1px solid rgba(255,187,77,0.2)`,borderRadius:10,padding:'12px 14px',lineHeight:1.7}}>
+            배달·외식 비중이 높아 섭취량이 실제보다 낮게 기록될 수 있어요.
+          </div>
+        )}
+      </SCard>
+    </div>
+  );
+}
+
+// ── 탭바 아이콘 ───────────────────────────────────────────
+const TAB_ICONS = {
+  home:     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
+  record:   <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>,
+  predict:  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>,
+  sim:      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18"/></svg>,
+  analysis: <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>,
+};
+const TABS=[{key:'home',label:'홈'},{key:'record',label:'기록'},{key:'predict',label:'예측'},{key:'sim',label:'시뮬'},{key:'analysis',label:'분석'}];
+
+// ═══════════════════════════════════════════════════════════
+// MAIN APP
+// ═══════════════════════════════════════════════════════════
+function App(){
+  const[tab,setTab]=useState('home');
+  const[profile,setProfile]=useLS('wp_profile',{age:28,height:168,weight:65,gender:'female',bodyFat:23});
+  const[routine,setRoutine]=useLS('wp_routine',{activityLevel:'light',exercises:[]});
+  const[meals,setMeals]=useLS('wp_meals',[]);
+  const[weightLog,setWeightLog]=useLS('wp_weightLog',[]);
+  const[dailyRecords,setDailyRecords]=useLS('wp_dailyRecords',[]);
+  const[goal,setGoal]=useLS('wp_goal',{targetWeight:60,targetDays:90});
+  const[cheatItems,setCheatItems]=useLS('wp_cheatItems',[]);
+
+  const today=todayStr();
+  const bmr=useMemo(()=>calcBMR(profile),[profile]);
+  const tdeeNoEx=useMemo(()=>calcTDEE(bmr,routine.activityLevel,[],profile.weight),[bmr,routine.activityLevel,profile.weight]);
+  const tdee=useMemo(()=>calcTDEE(bmr,routine.activityLevel,routine.exercises,profile.weight),[bmr,routine.activityLevel,routine.exercises,profile.weight]);
+  const exerciseBonus=tdee-tdeeNoEx;
+  const todayMeals=useMemo(()=>meals.filter(m=>m.date===today),[meals,today]);
+  const todayIntake=useMemo(()=>todayMeals.reduce((s,m)=>s+m.calories,0),[todayMeals]);
+  const todayBalance=todayIntake-tdee;
+  const nextWeekWeight=useMemo(()=>parseFloat((profile.weight+(todayBalance*7)/KCAL_PER_KG).toFixed(2)),[profile.weight,todayBalance]);
+  const avgIntake=useMemo(()=>{
+    const recent=getRecentDates(7);
+    const totals=recent.map(d=>meals.filter(m=>m.date===d).reduce((s,m)=>s+m.calories,0));
+    const nonZero=totals.filter(v=>v>0);
+    return nonZero.length?Math.round(nonZero.reduce((s,v)=>s+v,0)/nonZero.length):tdee;
+  },[meals,tdee]);
+  const personalization=useMemo(()=>computePersonalization({weightLog,avgIntake,tdee}),[weightLog,avgIntake,tdee]);
+  const suggestions=useMemo(()=>{
+    const secondary=[];
+    if(todayMeals.some(m=>m.sodiumHigh))secondary.push('sugWaterRetention');
+    if(routine.exercises.length===0)secondary.push('sugAddWorkout');
+    let primary='sugApproxLogging';
+    if(todayBalance>300)primary='sugLighterDinner';
+    else if(meals.length>7)primary='sugSteadyPattern';
+    return{primary,secondary};
+  },[todayMeals,todayBalance,routine.exercises,meals]);
+
+  return(
+    <div style={{minHeight:'100vh',background:'#07090c',display:'flex',alignItems:'flex-start',justifyContent:'center'}}>
+      <div style={{width:'100%',maxWidth:430,background:C.bg,minHeight:'100vh',display:'flex',flexDirection:'column'}}>
+
+        {/* 헤더 */}
+        <div style={{padding:'56px 20px 0',flexShrink:0}}>
+          <div style={{fontSize:11,fontWeight:700,letterSpacing:'0.12em',textTransform:'uppercase',color:C.text3,marginBottom:6}}>체중 예측 시뮬레이터</div>
+          <div style={{fontSize:26,fontWeight:900,color:C.text,letterSpacing:'-0.03em',lineHeight:1.1,marginBottom:4}}>
+            {today.slice(5).replace('-','월 ')}일
+          </div>
+          <div style={{fontSize:13,color:C.text3,marginBottom:20,fontWeight:400}}>{today}</div>
+        </div>
+
+        {/* 탭 콘텐츠 */}
+        <div style={{flex:1,overflowY:'auto'}}>
+          {tab==='home'&&<HomeTab profile={profile} setProfile={setProfile} routine={routine} setRoutine={setRoutine} bmr={bmr} tdee={tdee} todayIntake={todayIntake} todayBalance={todayBalance} nextWeekWeight={nextWeekWeight} exerciseBonus={exerciseBonus} suggestions={suggestions} personalization={personalization} onNavigate={setTab}/>}
+          {tab==='record'&&<RecordTab todayDate={today} tdee={tdee} profile={profile} setProfile={setProfile} routine={routine} meals={meals} setMeals={setMeals} weightLog={weightLog} setWeightLog={setWeightLog} dailyRecords={dailyRecords} setDailyRecords={setDailyRecords}/>}
+          {tab==='predict'&&<PredictTab profile={profile} tdee={tdee} tdeeNoEx={tdeeNoEx} avgIntake={avgIntake} goal={goal} setGoal={setGoal} personalization={personalization}/>}
+          {tab==='sim'&&<SimTab profile={profile} tdee={tdee} avgIntake={avgIntake} cheatItems={cheatItems} setCheatItems={setCheatItems} personalization={personalization}/>}
+          {tab==='analysis'&&<AnalysisTab weightLog={weightLog} meals={meals} dailyRecords={dailyRecords} tdee={tdee} avgIntake={avgIntake} personalization={personalization}/>}
+        </div>
+
+        {/* 탭바 — 활성 지시선 포함 */}
+        <div style={{flexShrink:0,display:'flex',background:C.surface,borderTop:`1px solid ${C.border}`,position:'sticky',bottom:0}}>
+          {TABS.map(t=>{
+            const active=tab===t.key;
+            return(
+              <button key={t.key} onClick={()=>setTab(t.key)} className="tap"
+                style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:'12px 0 10px',background:'none',border:'none',color:active?C.lime:C.text3,fontFamily:'inherit',gap:4,position:'relative',transition:'color 0.15s'}}>
+                {active&&<div className="tab-indicator"/>}
+                {TAB_ICONS[t.key]}
+                <span style={{fontSize:10,fontWeight:active?700:500,letterSpacing:'0.02em'}}>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
